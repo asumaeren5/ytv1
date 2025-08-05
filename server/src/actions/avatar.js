@@ -50,49 +50,63 @@ async function changeGoogleAvatar(page, keyword, browser, persona) {
       humanMoveAndClick(page, personalInfoTabSelector, persona),
     ]);
 
-    // 3. Tìm và click vào khu vực "Ảnh hồ sơ" dựa trên văn bản
-    console.log("📸 Tìm và nhấp vào khu vực 'Ảnh hồ sơ'...");
-    const photoSectionXPath = "//div[contains(., 'Ảnh hồ sơ') and .//img]";
-    const photoSection = await page.waitForSelector(
-      "xpath/" + photoSectionXPath,
+    // 3. Làm mới trang để đảm bảo trạng thái ổn định
+    console.log("🔄 Làm mới trang để đảm bảo ổn định...");
+    await page.reload({ waitUntil: "networkidle2" });
+    await smartWait("after_page_load", persona);
+
+    // 4. Tìm và click vào nút thay đổi ảnh hồ sơ
+    console.log("📸 Đang tìm nút thay đổi ảnh...");
+    const changePhotoButtonXPath =
+      "//button[.//div[contains(@aria-label,'ảnh hồ sơ')]]";
+
+    const changePhotoButton = await page.waitForSelector(
+      "xpath/" + changePhotoButtonXPath,
       { visible: true }
     );
 
-    if (!photoSection) {
-      throw new Error("Không tìm thấy khu vực 'Ảnh hồ sơ' để click.");
+    if (!changePhotoButton) {
+      throw new Error("❌ Không tìm thấy nút thay đổi ảnh hồ sơ");
     }
-    await humanMoveAndClick(page, photoSection, persona);
 
-    // 4. (CẬP NHẬT) Chờ trực tiếp nút "Tải lên từ máy tính"
-    console.log("🖼️ Chờ modal thay đổi ảnh xuất hiện...");
-    const uploadButtonXPath = "//button[.//span[text()='Tải lên từ máy tính']]";
-    const uploadButton = await page.waitForSelector(
-      "xpath/" + uploadButtonXPath,
-      { visible: true, timeout: 15000 }
+    await humanMoveAndClick(page, changePhotoButton, persona);
+    console.log("✅ Đã click nút thay đổi ảnh hồ sơ");
+
+    // 5. (CẬP NHẬT) Chờ trực tiếp modal tải ảnh lên xuất hiện
+    // 5. Chờ modal và nút "Thêm ảnh hồ sơ" xuất hiện
+    console.log("🖼️ Chờ modal tải ảnh lên xuất hiện...");
+    await page.screenshot({ path: "debug_avatar_step.png", fullPage: true });
+    console.log(
+      "📸 Đã chụp ảnh màn hình debug, kiểm tra debug_avatar_step.png"
     );
-    console.log("✅ Modal đã xuất hiện và sẵn sàng!");
+    // Dùng XPath chuẩn với waitForSelector
+    const uploadButtonXPath =
+      "//div[@role='button' and (contains(., 'Thêm') or contains(., 'Thay đổi'))]";
 
-    // 5. Thao tác tải ảnh lên
-    console.log(`⬆️ Chuẩn bị tải lên ảnh từ: ${avatarPath}`);
-    const [fileChooser] = await Promise.all([
-      page.waitForFileChooser({ timeout: 10000 }),
-      uploadButton.click(),
-    ]);
+    await page.waitForSelector(`xpath/${uploadButtonXPath}`, {
+      visible: true,
+      timeout: 20000,
+    });
+    console.log("✅ Modal tải ảnh đã xuất hiện!");
 
-    await fileChooser.accept([avatarPath]);
+    // 6. Click nút để mở file input
+    await page.$eval(`xpath/${uploadButtonXPath}`, (el) => el.click());
+
+    // 7. Upload file qua input[type=file]
+    const fileInput = await page.waitForSelector('input[type="file"]', {
+      visible: true,
+      timeout: 10000,
+    });
+    await fileInput.uploadFile(avatarPath);
     console.log("...Đã chọn file, đang chờ xử lý và cắt ảnh...");
 
-    // 6. Chờ nút "Lưu làm ảnh hồ sơ" xuất hiện và click
+    // 8. Chờ nút "Lưu làm ảnh hồ sơ" xuất hiện và click
     const saveButtonXPath = "//button[.//span[text()='Lưu làm ảnh hồ sơ']]";
-    const saveButton = await page.waitForSelector("xpath/" + saveButtonXPath, {
+    await page.waitForSelector(`xpath/${saveButtonXPath}`, {
       visible: true,
       timeout: 60000,
     });
-    console.log("💾 Tìm và nhấp vào nút 'Lưu làm ảnh hồ sơ'...");
-    await humanMoveAndClick(page, saveButton, persona);
-
-    // 7. Chờ thông báo hoàn tất
-    await page.waitForSelector('div[aria-live="polite"]', { timeout: 30000 });
+    await page.$eval(`xpath/${saveButtonXPath}`, (el) => el.click());
     console.log("✅ Đã thay đổi ảnh hồ sơ thành công!");
   } catch (e) {
     console.error(`❌ Lỗi trong module Thay đổi Avatar: ${e.message}`);
