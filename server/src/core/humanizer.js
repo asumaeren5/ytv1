@@ -516,6 +516,109 @@ async function gentleScroll(page) {
     await randomWait(2, 5); // Dừng lại 2-5 giây để "đọc"
   }
 }
+async function humanMoveAndClickFrame(
+  pageOrFrame,
+  selectorOrElement,
+  persona,
+  retries = 1
+) {
+  const targetName =
+    typeof selectorOrElement === "string"
+      ? selectorOrElement
+      : "element đã chọn";
+
+  try {
+    let element;
+
+    // 🎯 Lấy element từ selector hoặc element handle
+    if (typeof selectorOrElement === "string") {
+      await pageOrFrame.waitForSelector(selectorOrElement, {
+        visible: true,
+        timeout: 10000,
+      });
+      element = await pageOrFrame.$(selectorOrElement);
+    } else if (
+      selectorOrElement &&
+      typeof selectorOrElement.boundingBox === "function"
+    ) {
+      element = selectorOrElement;
+    } else {
+      throw new Error("❌ Đối tượng truyền vào không hợp lệ.");
+    }
+
+    if (!element) {
+      throw new Error(`❌ Không tìm thấy element: ${targetName}`);
+    }
+
+    const hasMouse = typeof pageOrFrame.mouse?.move === "function";
+
+    try {
+      const box = await element.boundingBox();
+
+      if (!box) throw new Error("Không thể lấy bounding box");
+
+      const centerX = box.x + box.width / 2;
+      const centerY = box.y + box.height / 2;
+
+      if (!hasMouse) {
+        console.log("ℹ️ Không có mouse API – fallback sang element.click()");
+        await element.click();
+      } else {
+        // ⛷️ Di chuyển tự nhiên
+        for (let i = 0; i < 2; i++) {
+          const offsetX = (Math.random() - 0.5) * box.width * 0.6;
+          const offsetY = (Math.random() - 0.5) * box.height * 0.6;
+          await pageOrFrame.mouse.move(centerX + offsetX, centerY + offsetY, {
+            steps: Math.floor(Math.random() * 10) + 5,
+          });
+          await randomWait(0.1, 0.3);
+        }
+
+        await pageOrFrame.mouse.move(centerX, centerY, { steps: 10 });
+        await randomWait(0.1, 0.3);
+        await pageOrFrame.mouse.down();
+        await randomWait(0.05, 0.12);
+        await pageOrFrame.mouse.up();
+      }
+
+      logAction("click", `🖱️ Click tự nhiên vào: ${targetName}`);
+      return;
+    } catch (e1) {
+      console.warn(`⚠️ Không thể click tự nhiên: ${e1.message}`);
+      console.warn("👉 Fallback sang evaluate(el => el.click())");
+      try {
+        await pageOrFrame.evaluate((el) => el.click(), element);
+        logAction(
+          "click",
+          `🖱️ Click fallback bằng evaluate vào: ${targetName}`
+        );
+        return;
+      } catch (e2) {
+        console.error(`❌ Evaluate fallback thất bại: ${e2.message}`);
+        throw e2;
+      }
+    }
+  } catch (e) {
+    logAction("error", `❌ Không click được vào ${targetName}: ${e.message}`);
+
+    if (retries > 0 && typeof selectorOrElement === "string") {
+      logAction("info", `⏳ Thử lại lần cuối... (còn ${retries} lần)`);
+      if (typeof pageOrFrame.reload === "function") {
+        await pageOrFrame.reload({ waitUntil: "networkidle2" });
+        await smartWait("after_page_load", persona);
+      }
+      return humanMoveAndClickFrame(
+        pageOrFrame,
+        selectorOrElement,
+        persona,
+        retries - 1
+      );
+    }
+
+    logAction("error", `❌ Thử lại thất bại. Bỏ qua hành động.`);
+    throw e;
+  }
+}
 
 module.exports = {
   randomWait,
@@ -538,4 +641,5 @@ module.exports = {
   randomSelectTextV2,
   simulateTabSwitching,
   gentleScroll,
+  humanMoveAndClickFrame,
 };
